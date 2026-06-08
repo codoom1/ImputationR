@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+title: Missing Data Imputation Benchmark
+message: Please cite this software if you use it in research.
+type: software
+authors:
+  - family-names: Odoom
+    given-names: Christopher
+version: 0.1.0
+date-released: 2026-06-08
+license: MIT
+abstract: >-
+  An R workflow that benchmarks mixed-type missing-data imputation methods
+  through simulation and compares complete-case and imputed ordinal regression
+  analyses.

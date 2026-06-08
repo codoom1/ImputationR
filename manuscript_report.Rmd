@@ -1,0 +1,598 @@
+---
+title: "Simulation-Guided Comparison of Imputation Algorithms for Mental-Health Outcome Analysis"
+author: "Study Analysis Team"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    theme: readable
+    fig_caption: true
+    df_print: paged
+  pdf_document:
+    toc: true
+    number_sections: true
+    fig_caption: true
+    keep_tex: false
+fontsize: 11pt
+geometry: margin=1in
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{float}
+  - \usepackage{longtable}
+---
+
+<style>
+table {
+  width: 100%;
+  margin-bottom: 1.5em;
+  font-size: 0.92em;
+}
+th {
+  white-space: nowrap;
+}
+th, td {
+  padding: 0.35em 0.55em !important;
+}
+.simulation-table th:not(:nth-child(2)),
+.simulation-table td:not(:nth-child(2)) {
+  text-align: right;
+}
+.simulation-table th:nth-child(2),
+.simulation-table td:nth-child(2) {
+  text-align: left;
+}
+.simulation-table .mechanism-row td {
+  text-align: left;
+  padding-top: 0.75em !important;
+  padding-bottom: 0.15em !important;
+  border-bottom: 0;
+}
+</style>
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  fig.pos = "htbp",
+  out.width = "88%"
+)
+
+read_result <- function(name) {
+  read.csv(file.path("outputs", "tables", name), check.names = FALSE)
+}
+
+fmt_num <- function(x, digits = 2) format(round(x, digits), nsmall = digits, trim = TRUE)
+fmt_pct <- function(x, digits = 1) paste0(fmt_num(100 * x, digits), "%")
+fmt_p <- function(x) ifelse(x < 0.001, "<0.001", fmt_num(x, 3))
+yes_no <- function(x) ifelse(x, "Yes", "No")
+rate_pct <- function(x) fmt_num(100 * x, 2)
+or_ci <- function(or, low, high) {
+  paste0(fmt_num(or, 2), " (", fmt_num(low, 2), "-", fmt_num(high, 2), ")")
+}
+term_label <- function(x) {
+  labels <- c(
+    Age = "Age (per year)",
+    Gender2 = "Gender: code 2 vs code 1",
+    EmploymentStatus2 = "EmploymentStatus: code 2 vs code 1",
+    Education2 = "Education: code 2 vs code 1",
+    Education3 = "Education: code 3 vs code 1",
+    OutcomeType2 = "OutcomeType: code 2 vs code 1",
+    marital.status2 = "marital.status: code 2 vs code 1"
+  )
+  ifelse(x %in% names(labels), unname(labels[x]), x)
+}
+
+compact_term_label <- function(x) {
+  labels <- c(
+    Age = "Age (per year)",
+    Gender2 = "Gender: 2 vs 1",
+    EmploymentStatus2 = "Employment: 2 vs 1",
+    Education2 = "Education: 2 vs 1",
+    Education3 = "Education: 3 vs 1",
+    OutcomeType2 = "OutcomeType: 2 vs 1",
+    marital.status2 = "Marital status: 2 vs 1"
+  )
+  ifelse(x %in% names(labels), unname(labels[x]), x)
+}
+
+journal_table <- function(data, caption, align = NULL, longtable = FALSE) {
+  latex_output <- knitr::is_latex_output()
+  output_format <- if (latex_output) "latex" else "html"
+  if (!latex_output && !is.null(align)) {
+    align <- ifelse(align %in% c("l", "r", "c"), align, "l")
+  }
+  table <- knitr::kable(
+    data,
+    format = output_format,
+    caption = caption,
+    align = align,
+    booktabs = latex_output,
+    longtable = longtable && latex_output,
+    row.names = FALSE
+  )
+
+  if (latex_output && !longtable) {
+    table <- sub("\\\\begin\\{table\\}", "\\\\begin{table}[H]", table)
+  }
+
+  table
+}
+
+command_block <- function(command) {
+  if (knitr::is_latex_output()) {
+    cat("\\begin{verbatim}\n", command, "\n\\end{verbatim}\n", sep = "")
+  } else {
+    cat("<pre><code>", command, "</code></pre>\n", sep = "")
+  }
+}
+
+simulation_grouped_table <- function(simulation) {
+  mechanism_order <- c("MCAR", "MAR", "MNAR")
+  simulation$Mechanism <- factor(simulation$Mechanism, levels = mechanism_order)
+  simulation <- simulation[order(simulation$Mechanism, simulation$Rate, simulation$Method), ]
+
+  display <- data.frame(
+    Mechanism = as.character(simulation$Mechanism),
+    Missing = rate_pct(simulation$Rate),
+    Method = simulation$Method,
+    RMSE = fmt_num(simulation$RMSE, 2),
+    CatError = fmt_num(simulation$CategoricalError, 3),
+    BetaRMSE = fmt_num(simulation$CoefficientRMSE, 3),
+    BetaMAE = fmt_num(simulation$CoefficientMAE, 3),
+    Direction = fmt_num(simulation$DirectionAgreement, 3),
+    Coverage = fmt_num(simulation$ReferenceCoverage, 3),
+    stringsAsFactors = FALSE
+  )
+
+  if (knitr::is_latex_output()) {
+    cat("\\begin{table}[H]\\centering\n")
+    cat("\\scriptsize\n")
+    cat("\\renewcommand{\\arraystretch}{0.86}\n")
+    cat("\\caption{Simulation performance by missingness mechanism and rate.}\\label{tab:simulation-performance}\n")
+    cat("\\begin{tabular}{llrrrrr}\n")
+    cat("\\toprule\n")
+    cat("& & \\multicolumn{2}{c}{Cell recovery} & \\multicolumn{3}{c}{Model recovery}\\\\\n")
+    cat("\\cmidrule(lr){3-4}\\cmidrule(lr){5-7}\n")
+    cat("Missing (\\%) & Method & RMSE & Cat. error & $\\beta$ RMSE & Direction & Coverage\\\\\n")
+    cat("\\midrule\n")
+
+    for (mechanism in mechanism_order) {
+      rows <- display[display$Mechanism == mechanism, ]
+      cat("\\multicolumn{7}{l}{\\textbf{", mechanism, "}}\\\\\n", sep = "")
+
+      for (i in seq_len(nrow(rows))) {
+        cat(
+          rows$Missing[i], " & ",
+          rows$Method[i], " & ",
+          rows$RMSE[i], " & ",
+          rows$CatError[i], " & ",
+          rows$BetaRMSE[i], " & ",
+          rows$Direction[i], " & ",
+          rows$Coverage[i], "\\\\\n",
+          sep = ""
+        )
+      }
+    }
+
+    cat("\\bottomrule\n")
+    cat("\\end{tabular}\n")
+    cat("\\end{table}\n")
+  } else {
+    cat("<table class=\"simulation-table\">\n")
+    cat("<caption>Table 4. Simulation performance by missingness mechanism and rate.</caption>\n")
+    cat("<thead>\n")
+    cat("<tr><th colspan=\"2\"></th><th colspan=\"2\">Cell recovery</th><th colspan=\"3\">Model recovery</th></tr>\n")
+    cat("<tr><th>Missing (%)</th><th>Method</th><th>RMSE</th><th>Cat. error</th><th>&beta; RMSE</th><th>Direction</th><th>Coverage</th></tr>\n")
+    cat("</thead>\n<tbody>\n")
+
+    for (mechanism in mechanism_order) {
+      rows <- display[display$Mechanism == mechanism, ]
+      cat("<tr class=\"mechanism-row\"><td colspan=\"7\"><strong>", mechanism, "</strong></td></tr>\n", sep = "")
+
+      for (i in seq_len(nrow(rows))) {
+        cat(
+          "<tr>",
+          "<td>", rows$Missing[i], "</td>",
+          "<td>", rows$Method[i], "</td>",
+          "<td>", rows$RMSE[i], "</td>",
+          "<td>", rows$CatError[i], "</td>",
+          "<td>", rows$BetaRMSE[i], "</td>",
+          "<td>", rows$Direction[i], "</td>",
+          "<td>", rows$Coverage[i], "</td>",
+          "</tr>\n",
+          sep = ""
+        )
+      }
+    }
+
+    cat("</tbody>\n</table>\n")
+  }
+}
+
+configuration <- read_result("study_configuration.csv")
+selection <- read_result("method_selection.csv")
+simulation <- read_result("final_results.csv")
+sample_summary <- read_result("research_sample_summary.csv")
+outcome_distribution <- read_result("research_outcome_distribution.csv")
+model_results <- read_result("research_model_results.csv")
+model_comparison <- read_result("research_model_comparison.csv")
+
+config_value <- function(setting) configuration$Value[configuration$Setting == setting][1]
+selected_method <- selection$Method[1]
+real_rate <- as.numeric(config_value("Real-data missing rate")) / 100
+complete_n <- sample_summary$Rows[sample_summary$Analysis == "Complete case"]
+imputed_n <- sample_summary$Rows[sample_summary$Analysis == selected_method]
+original_n <- sample_summary$Rows[sample_summary$Analysis == "Original data"]
+rows_dropped <- sample_summary$RowsDropped[sample_summary$Analysis == "Complete case"]
+retained_pct <- complete_n / original_n
+imputation_methods_reported <- setdiff(sample_summary$Analysis, c("Original data", "Complete case"))
+
+substantive_terms <- model_comparison[
+  !grepl("\\|", model_comparison$Term) &
+    model_comparison$Term != "Education3",
+]
+largest_change <- substantive_terms[which.max(abs(substantive_terms$OddsRatioPercentChange)), ]
+largest_change_label <- term_label(largest_change$Term)
+significant_imputed <- model_results[
+  model_results$Analysis != "Complete case" & model_results$Significant,
+]
+significant_imputed_labels <- term_label(significant_imputed$Term)
+```
+
+# Abstract
+
+**Background:** Imputation algorithms may differ both in their ability to reconstruct missing values and in their ability to preserve the conclusions of a downstream statistical analysis. This study compared three algorithms under controlled missingness and then applied all three to naturally incomplete mental-health survey data.
+
+**Methods:** MICE, MissForest, and MICEForest were compared using complete synthetic datasets under MCAR, MAR, and MNAR mechanisms. Missingness rates included the observed real-data cell-missingness rate of `r fmt_pct(real_rate)`. Algorithms were evaluated for missing-cell recovery and recovery of coefficients from the complete-data ordinal logistic regression. Every algorithm was then applied only to naturally missing real-data cells.
+
+**Results:** Complete-case deletion retained `r complete_n` of `r original_n` respondents (`r fmt_pct(retained_pct)`) and removed `r rows_dropped`. The combined simulation criterion selected **`r selected_method`**. All algorithms retained all `r imputed_n` respondents. The largest relative change from the complete-case odds ratio, excluding the unstable sparse Education level 3 estimate, occurred for `r largest_change$Analysis`, `r largest_change_label` (`r fmt_num(largest_change$OddsRatioPercentChange, 1)`%).
+
+**Conclusion:** Algorithm performance depended on both the missingness condition and the evaluation target. Comparing all algorithms on the real data revealed whether the substantive answer was robust to the imputation choice.
+
+# Research Question
+
+> Which imputation algorithm best recovers missing values and complete-data ordinal-regression estimates under different missingness conditions, and how does algorithm choice affect the real-data answer about factors associated with `OutcomeLevel`?
+
+The primary outcome was ordered `OutcomeLevel`. Predictors were `Age`, `Gender`, `EmploymentStatus`, `Education`, `OutcomeType`, and `marital.status`.
+
+`OutcomeType` is coded 1/2 and `OutcomeLevel` is coded 1/2/3 in the supplied data. The dataset does not contain value labels identifying whether the `OutcomeType` codes represent depression, anxiety, or another outcome. Accordingly, this manuscript reports the codes using their actual variable names; their clinical meanings should be inserted after confirmation from the study codebook.
+
+# Methods
+
+## Study Design
+
+The analysis had two linked stages. First, a complete synthetic mixed-type dataset was repeatedly generated using a prespecified design matching the real dataset's variable names, types, and category levels. Because every synthetic value was known before missingness was introduced, both imputation accuracy and recovery of the complete-data regression estimates could be measured. Second, all candidate algorithms were applied only to naturally missing cells in the real dataset. Observed real-data values were never replaced.
+
+The synthetic benchmark establishes comparative performance because the truth is known. The real-data application establishes sensitivity of the substantive conclusion because the truth for naturally missing values is unknown. Artificially deleting additional real-data values was not used as the primary benchmark because the real dataset is already incomplete and therefore cannot supply a fully observed reference analysis.
+
+## Simulation Design
+
+Each synthetic dataset contained the same eight variables as the real dataset: Month, Age, Gender, EmploymentStatus, Education, OutcomeType, OutcomeLevel, and marital.status. Age was generated as continuous; the remaining variables were generated as categorical variables with matching levels and prespecified relationships. Let $X_{ij}$ denote the complete value for respondent $i$ and variable $j$, and let $R_{ij}=1$ indicate that the value is made missing.
+
+For MCAR,
+
+$$
+\Pr(R_{ij}=1 \mid X)=p,
+$$
+
+so missingness is independent of observed and unobserved values. For MAR,
+
+$$
+\Pr(R_{ij}=1 \mid X)=
+\operatorname{logit}^{-1}\{\alpha_p + 0.03\,\text{Month}_i + 0.40\,\text{Gender}_i\},
+$$
+
+where $\alpha_p$ is calibrated to achieve target rate $p$, and missingness depends on observed simulation drivers. For MNAR,
+
+$$
+\Pr(R_{ij}=1 \mid X_{ij})=
+\operatorname{logit}^{-1}\{\alpha_p + z(X_{ij})\},
+$$
+
+so the probability of missingness depends on the value that becomes missing. Rates of 5%, 10%, and 20% were supplemented by the observed real-data rate (`r fmt_pct(real_rate)`). The rate measures the amount of missing information; the mechanism represents uncertainty about why values are missing.
+
+The three candidate methods were:
+
+1. MICE using chained equations.
+2. MissForest using random-forest imputation.
+3. MICEForest using random-forest chained equations.
+
+## Evaluation Mathematics
+
+For the $N_{\text{mis}}$ intentionally hidden continuous cells, with true values $x_k$ and imputations $\hat{x}_k$,
+
+$$
+\operatorname{RMSE}_x =
+\sqrt{\frac{1}{N_{\text{mis}}}\sum_{k=1}^{N_{\text{mis}}}(\hat{x}_k-x_k)^2},
+\qquad
+\operatorname{MAE}_x =
+\frac{1}{N_{\text{mis}}}\sum_{k=1}^{N_{\text{mis}}}|\hat{x}_k-x_k|,
+$$
+
+$$
+\operatorname{Bias}_x =
+\frac{1}{N_{\text{mis}}}\sum_{k=1}^{N_{\text{mis}}}(\hat{x}_k-x_k).
+$$
+
+For categorical cells,
+
+$$
+\operatorname{CategoricalError} =
+\frac{1}{N_{\text{mis}}}\sum_{k=1}^{N_{\text{mis}}}
+I(\hat{x}_k \ne x_k).
+$$
+
+Cell-level accuracy alone is insufficient because this study ultimately asks a regression question. The proportional-odds model is
+
+$$
+\log\left[
+\frac{\Pr(Y_i \le c)}{\Pr(Y_i > c)}
+\right]
+= \theta_c - \mathbf{x}_i^\top\boldsymbol{\beta},
+\qquad c=1,2,
+$$
+
+where $Y_i=\texttt{OutcomeLevel}_i$, $\theta_c$ are cut-points, and $\boldsymbol{\beta}$ contains the predictor coefficients. Within each simulation replication, the model fitted to complete synthetic data supplies the finite-sample reference coefficients $\boldsymbol{\beta}^{(0)}$. If $\hat{\boldsymbol{\beta}}$ is estimated after imputation and $K$ coefficients are compared,
+
+$$
+\operatorname{RMSE}_{\beta} =
+\sqrt{\frac{1}{K}\sum_{k=1}^{K}
+(\hat{\beta}_k-\beta_k^{(0)})^2},
+\quad
+\operatorname{MAE}_{\beta} =
+\frac{1}{K}\sum_{k=1}^{K}
+|\hat{\beta}_k-\beta_k^{(0)}|,
+$$
+
+$$
+\operatorname{Bias}_{\beta} =
+\frac{1}{K}\sum_{k=1}^{K}
+(\hat{\beta}_k-\beta_k^{(0)}).
+$$
+
+Direction agreement is the proportion of coefficients for which
+$\operatorname{sign}(\hat{\beta}_k)=\operatorname{sign}(\beta_k^{(0)})$.
+Reference coverage is the proportion of imputed-data 95% confidence intervals
+containing the corresponding complete-synthetic-data estimate.
+
+## Algorithm Selection
+
+At the real-data missingness rate, algorithms were ranked within each mechanism. Four cell-recovery ranks were averaged,
+
+$$
+r_{\text{cell}} =
+\operatorname{mean}\{
+r(\operatorname{RMSE}_x),
+r(\operatorname{MAE}_x),
+r(|\operatorname{Bias}_x|),
+r(\operatorname{CategoricalError})
+\},
+$$
+
+and four model-recovery ranks were averaged,
+
+$$
+r_{\text{model}} =
+\operatorname{mean}\{
+r(\operatorname{RMSE}_{\beta}),
+r(\operatorname{MAE}_{\beta}),
+r(|\operatorname{Bias}_{\beta}|),
+r(1-\operatorname{DirectionAgreement})
+\}.
+$$
+
+The overall criterion was
+
+$$
+r_{\text{overall}} = \frac{r_{\text{cell}}+r_{\text{model}}}{2}.
+$$
+
+Equal weighting prevents the larger number of metrics in either domain from dominating. The lowest mean $r_{\text{overall}}$ across MCAR, MAR, and MNAR identifies the best balanced algorithm at the observed missingness rate. All algorithms remain visible in the real-data analysis regardless of this selection.
+
+## Real-Data Analysis
+
+Four ordinal proportional-odds logistic regression analyses were fitted: complete-case deletion, MICE, MissForest, and MICEForest. Each algorithm filled only naturally missing real-data cells. Odds ratios (ORs), 95% confidence intervals, and approximate Wald p-values were compared against the complete-case analysis. Changes in effect direction, magnitude, and statistical significance were recorded. Because the naturally missing values have no known truth, the real-data comparison measures sensitivity of the research answer rather than algorithm accuracy.
+
+## Analysis Configuration
+
+```{r configuration-table}
+configuration_display <- configuration
+names(configuration_display) <- c("Setting", "Value")
+configuration_display$Setting <- sub(
+  "^Selected balanced imputation method$",
+  "Selected method",
+  configuration_display$Setting
+)
+configuration_display$Setting <- sub(
+  "^Real-data algorithms applied$",
+  "Algorithms applied",
+  configuration_display$Setting
+)
+journal_table(
+  configuration_display,
+  "Analysis configuration.",
+  align = c("p{0.27\\linewidth}", "p{0.66\\linewidth}"),
+  longtable = TRUE
+)
+```
+
+# Results
+
+## Missingness and Sample Retention
+
+The original dataset contained `r original_n` respondents and `r sample_summary$MissingCells[sample_summary$Analysis == "Original data"]` missing cells. Complete-case deletion removed `r rows_dropped` respondents and retained only `r fmt_pct(retained_pct)` of the original sample. Each imputation algorithm retained all respondents by filling only naturally missing cells.
+
+```{r sample-table}
+sample_display <- sample_summary
+sample_display$RowsDropped[is.na(sample_display$RowsDropped)] <- "-"
+sample_display$MissingCells <- as.integer(sample_display$MissingCells)
+names(sample_display) <- c("Analysis", "Rows", "Rows dropped", "Missing cells")
+journal_table(
+  sample_display,
+  "Sample retention by missing-data strategy.",
+  align = c("l", "r", "r", "r")
+)
+```
+
+```{r missingness-figure, fig.cap="Missingness pattern in the original real dataset."}
+knitr::include_graphics("outputs/figures/missingness_summary.png")
+```
+
+## Selection of the Imputation Method
+
+At the real-data missingness rate, **`r selected_method`** achieved the best combined mean rank across cell-recovery and model-recovery criteria. All algorithms were still carried forward to the real-data sensitivity analysis.
+
+```{r selection-table}
+selection_display <- selection
+selection_display <- selection_display[, c(
+  "Method", "MeanRMSE", "MeanCategoricalError",
+  "MeanCoefficientRMSE", "MeanDirectionAgreement",
+  "MeanCellRecoveryRank", "MeanModelRecoveryRank", "MeanRank"
+)]
+selection_display$MeanRMSE <- fmt_num(selection_display$MeanRMSE, 2)
+selection_display$MeanCategoricalError <- fmt_num(selection_display$MeanCategoricalError, 3)
+selection_display$MeanCoefficientRMSE <- fmt_num(selection_display$MeanCoefficientRMSE, 3)
+selection_display$MeanDirectionAgreement <- fmt_num(selection_display$MeanDirectionAgreement, 3)
+selection_display$MeanCellRecoveryRank <- fmt_num(selection_display$MeanCellRecoveryRank, 2)
+selection_display$MeanModelRecoveryRank <- fmt_num(selection_display$MeanModelRecoveryRank, 2)
+selection_display$MeanRank <- fmt_num(selection_display$MeanRank, 2)
+names(selection_display) <- c(
+  "Method", "RMSE", "Cat. error", "Beta RMSE", "Direction",
+  "Cell rank", "Model rank", "Overall rank"
+)
+journal_table(
+  selection_display,
+  "Imputation-method selection at the real-data missingness rate. Lower ranks indicate better performance.",
+  align = c("l", rep("r", 7))
+)
+```
+
+```{r rmse-figure, fig.cap="Continuous-variable RMSE by imputation method, missingness mechanism, and missingness rate.", out.width="82%"}
+knitr::include_graphics("outputs/figures/RMSE_plot.png")
+```
+
+```{r categorical-error-figure, fig.cap="Categorical imputation error by imputation method, missingness mechanism, and missingness rate.", out.width="82%"}
+knitr::include_graphics("outputs/figures/Categorical_error_plot.png")
+```
+
+```{r coefficient-rmse-figure, fig.cap="Ordinal-model coefficient RMSE by imputation method, missingness mechanism, and missingness rate.", out.width="82%"}
+knitr::include_graphics("outputs/figures/Coefficient_RMSE_plot.png")
+```
+
+## Complete Simulation Results
+
+Table 4 summarizes the simulation using representative cell-recovery and model-recovery metrics. Rows are grouped by missingness mechanism.
+
+```{r simulation-performance-table, results='asis'}
+simulation_grouped_table(simulation)
+```
+
+## Outcome Distribution
+
+Imputation changed the estimated outcome distribution because respondents excluded by complete-case deletion were restored to the analysis. The table reports complete case and all imputation algorithms.
+
+```{r outcome-table}
+outcome_display <- outcome_distribution
+outcome_display$Proportion <- fmt_pct(outcome_display$Proportion)
+names(outcome_display) <- c("Analysis", "OutcomeLevel", "Count", "Proportion")
+journal_table(
+  outcome_display,
+  "Distribution of mental-health outcome severity.",
+  align = c("l", "r", "r", "r")
+)
+```
+
+## Ordinal Regression Findings
+
+Across the imputed analyses, `r if (nrow(significant_imputed) > 0) paste(unique(significant_imputed_labels), collapse = ", ") else "no predictors"` met the conventional 5% significance threshold in at least one algorithm. Effect estimates should be interpreted with attention to confidence intervals, sample size, coding of categorical reference levels, and sensitivity across algorithms.
+
+```{r model-table}
+model_display <- model_results
+model_display <- model_display[, c(
+  "Analysis", "Term", "OddsRatio", "ConfLow", "ConfHigh", "PValue", "Significant"
+)]
+model_display$OddsRatio <- or_ci(
+  model_display$OddsRatio,
+  model_display$ConfLow,
+  model_display$ConfHigh
+)
+model_display$PValue <- fmt_p(model_display$PValue)
+model_display$Significant <- yes_no(model_display$Significant)
+model_display <- model_display[, c("Analysis", "Term", "OddsRatio", "PValue", "Significant")]
+model_display$Term <- term_label(model_display$Term)
+names(model_display) <- c("Analysis", "Predictor", "OR (95% CI)", "p", "Significant")
+journal_table(
+  model_display,
+  "Ordinal logistic regression results by missing-data strategy.",
+  align = c("l", "l", "l", "r", "l"),
+  longtable = TRUE
+)
+```
+
+```{r research-figure, fig.cap="Comparison of adjusted odds ratios from complete-case and algorithm-specific imputed analyses. The unstable sparse Education level 3 estimate is omitted from the figure but retained in Table 6.", out.width="82%"}
+knitr::include_graphics("outputs/figures/research_odds_ratio_comparison.png")
+```
+
+## Effect of Missing-Data Handling
+
+Several effect estimates changed materially after imputation. Excluding the unstable sparse Education level 3 estimate, the largest relative OR change was for `r largest_change$Analysis`, `r largest_change_label`, moving from `r fmt_num(largest_change$CompleteCaseOddsRatio, 2)` in the complete-case model to `r fmt_num(largest_change$OddsRatio, 2)` after imputation. Direction changes indicate that substantive interpretation may depend on how missing values are handled.
+
+```{r comparison-table}
+comparison_display <- substantive_terms[, c(
+  "Analysis",
+  "Term",
+  "CompleteCaseOddsRatio",
+  "OddsRatio",
+  "OddsRatioPercentChange",
+  "DirectionChanged",
+  "SignificanceChanged"
+)]
+comparison_display$CompleteCaseOddsRatio <- fmt_num(comparison_display$CompleteCaseOddsRatio, 3)
+comparison_display$OddsRatio <- fmt_num(comparison_display$OddsRatio, 3)
+comparison_display$OddsRatioPercentChange <- fmt_num(comparison_display$OddsRatioPercentChange, 1)
+comparison_display$DirectionChanged <- yes_no(comparison_display$DirectionChanged)
+comparison_display$SignificanceChanged <- yes_no(comparison_display$SignificanceChanged)
+comparison_display$Term <- compact_term_label(comparison_display$Term)
+names(comparison_display) <- c(
+  "Algorithm", "Predictor", "CC OR", "Imputed OR", "OR change (%)",
+  "Dir.", "Sig."
+)
+journal_table(
+  comparison_display,
+  "Changes in substantive effect estimates after imputation.",
+  align = c("l", "l", "r", "r", "r", "l", "l"),
+  longtable = TRUE
+)
+```
+
+# Discussion
+
+The analysis demonstrates why complete-case deletion should not be treated as a neutral default. It removed more than half of the available respondents, reduced precision, and changed several estimated associations. The simulation-guided comparison selected an imputation algorithm using conditions tied to the real missingness rate while also preserving results for all algorithms in the real-data application.
+
+The selected method performed best on a composite rank that recognized both missing-cell recovery and downstream model recovery. Averaging ranks across MCAR, MAR, and MNAR avoided assuming that the true real-data missingness mechanism was known. Reporting all real-data algorithms makes the conclusion more transparent: if the substantive finding is stable across algorithms, confidence in the qualitative conclusion increases; if it varies, the manuscript should present that sensitivity.
+
+# Limitations
+
+The simulation cannot reproduce every dependency or missingness process present in the real survey. The current comparison treats each algorithm as a single-completion procedure for fairness across MICE, MissForest, and MICEForest; therefore, confidence intervals do not incorporate between-imputation uncertainty in the way pooled multiple-imputation inference would. Sparse categories, particularly rare education levels, can also produce unstable regression estimates. Variable labels and reference categories should be confirmed against the study codebook before publication.
+
+# Conclusions
+
+Simulation-guided comparison retained all respondents under each imputation algorithm and produced meaningfully different estimates from complete-case deletion. For this dataset, **`r selected_method`** was the best balanced algorithm at the observed missingness rate under the combined cell-recovery and model-recovery criterion. Manuscript conclusions should emphasize both the substantial loss of information under complete-case deletion and the sensitivity of selected associations to imputation algorithm choice.
+
+# Reproducibility
+
+The complete pipeline is run with:
+
+```{r pipeline-command, results='asis'}
+command_block("WORKERS=6 Rscript R/run_pipeline.R")
+```
+
+The report is rendered with:
+
+```{r render-command, results='asis'}
+command_block("Rscript R/render_manuscript.R")
+```

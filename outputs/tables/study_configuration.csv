@@ -1,0 +1,16 @@
+Setting,Value
+Data file,data/Agona.xlsx
+Monte Carlo replications,10
+Synthetic sample size,500
+Simulation variables,"Month, Age, Gender, EmploymentStatus, Education, OutcomeType, OutcomeLevel, marital.status"
+Parallel workers,6
+Simulation mechanisms,"MCAR, MAR, MNAR"
+Simulation rates,"5.00%, 8.35%, 10.00%, 20.00%"
+Real-data missing rate,8.35
+Selection target rate,8.35
+Selected balanced imputation method,MissForest
+Real-data algorithms applied,"MICE, MissForest, MICEForest"
+MICE imputations,5
+MICE maximum iterations,5
+MICEForest trees,100
+Random seed,123
