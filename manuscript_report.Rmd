@@ -487,6 +487,8 @@ journal_table(
 )
 ```
 
+**Note:** RMSE = root mean squared error for imputed continuous values; Cat. error = proportion of incorrectly imputed categorical values; Beta RMSE = root mean squared error of ordinal-model coefficients; Direction = proportion of coefficient signs matching the complete synthetic-data model. Cell rank summarizes cell-recovery metrics, Model rank summarizes coefficient-recovery metrics, and Overall rank is their equally weighted mean. Lower error and rank values are better; higher Direction values are better.
+
 ## Holdout Prediction Validation
 
 The holdout evaluates prediction of known outcomes after the test rows were reserved before imputation and model fitting. **`r best_holdout_method`** had the highest raw holdout accuracy, whereas **`r selected_method`** remained the simulation-selected balanced method. Its small size means differences between algorithms should be interpreted cautiously and should not override the more comprehensive simulation benchmark.
@@ -505,6 +507,8 @@ journal_table(
   align = c("l", "r", "r", "r", "r")
 )
 ```
+
+**Note:** Accuracy is the proportion of exactly predicted `OutcomeLevel` values. Mean absolute class error is the average absolute distance between the predicted and observed ordinal levels. Within one level is the proportion of predictions no more than one ordinal category from the observed outcome.
 
 ```{r rmse-figure, fig.cap="Continuous-variable RMSE by imputation method, missingness mechanism, and missingness rate.", out.width="82%"}
 knitr::include_graphics("outputs/figures/RMSE_plot.png")
@@ -525,6 +529,8 @@ Table 4 summarizes the simulation using representative cell-recovery and model-r
 ```{r simulation-performance-table, results='asis'}
 simulation_grouped_table(simulation)
 ```
+
+**Note:** RMSE = root mean squared error for continuous-cell recovery; Cat. error = proportion of incorrectly imputed categorical cells; Beta RMSE = root mean squared error of ordinal-model coefficients; Direction = proportion of coefficient signs matching the complete synthetic-data model; Coverage = proportion of 95% confidence intervals containing the complete synthetic-data reference estimate.
 
 ## Outcome Distribution
 
@@ -568,13 +574,15 @@ journal_table(
 )
 ```
 
+**Note:** OR = adjusted odds ratio from the proportional-odds ordinal logistic regression; CI = confidence interval; p = approximate two-sided Wald p-value. Significant indicates p < 0.05. For categorical predictors, the stated code 1 category is the reference level.
+
 ```{r research-figure, fig.cap="Comparison of adjusted odds ratios from complete-case and algorithm-specific imputed analyses.", out.width="82%"}
 knitr::include_graphics("outputs/figures/research_odds_ratio_comparison.png")
 ```
 
 ## Effect of Missing-Data Handling
 
-Several effect estimates changed materially after imputation. Excluding the unstable sparse Education level 3 estimate, the largest relative OR change was for `r largest_change$Analysis`, `r largest_change_label`, moving from `r fmt_num(largest_change$CompleteCaseOddsRatio, 2)` in the complete-case model to `r fmt_num(largest_change$OddsRatio, 2)` after imputation. Direction changes indicate that substantive interpretation may depend on how missing values are handled.
+Several effect estimates changed materially after imputation. The largest relative OR change was for `r largest_change$Analysis`, `r largest_change_label`, moving from `r fmt_num(largest_change$CompleteCaseOddsRatio, 2)` in the complete-case model to `r fmt_num(largest_change$OddsRatio, 2)` after imputation. Direction changes indicate that substantive interpretation may depend on how missing values are handled.
 
 ```{r comparison-table}
 comparison_display <- substantive_terms[, c(
@@ -603,6 +611,8 @@ journal_table(
   longtable = TRUE
 )
 ```
+
+**Note:** CC OR = complete-case adjusted odds ratio; Imputed OR = adjusted odds ratio after applying the stated imputation algorithm; OR change (%) = percentage change from the complete-case OR. Dir. indicates whether the coefficient direction changed relative to complete-case analysis. Sig. indicates whether statistical significance at p < 0.05 changed.
 
 # Discussion
 
