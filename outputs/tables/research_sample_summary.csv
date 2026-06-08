@@ -1,6 +1,6 @@
 Analysis,Rows,RowsDropped,MissingCells
-Original data,202,NA,135
-Complete case,93,109,0
-MICE,202,0,0
-MissForest,202,0,0
-MICEForest,202,0,0
+Original data,174,NA,102
+Complete case,92,82,0
+MICE,174,0,0
+MissForest,174,0,0
+MICEForest,174,0,0

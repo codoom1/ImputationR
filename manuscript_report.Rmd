@@ -220,6 +220,8 @@ sample_summary <- read_result("research_sample_summary.csv")
 outcome_distribution <- read_result("research_outcome_distribution.csv")
 model_results <- read_result("research_model_results.csv")
 model_comparison <- read_result("research_model_comparison.csv")
+exclusion_summary <- read_result("research_exclusion_summary.csv")
+prediction_validation <- read_result("prediction_validation_metrics.csv")
 
 config_value <- function(setting) configuration$Value[configuration$Setting == setting][1]
 selected_method <- selection$Method[1]
@@ -227,9 +229,13 @@ real_rate <- as.numeric(config_value("Real-data missing rate")) / 100
 complete_n <- sample_summary$Rows[sample_summary$Analysis == "Complete case"]
 imputed_n <- sample_summary$Rows[sample_summary$Analysis == selected_method]
 original_n <- sample_summary$Rows[sample_summary$Analysis == "Original data"]
+source_n <- exclusion_summary$Rows[exclusion_summary$Reason == "Original data"]
+missing_outcome_n <- exclusion_summary$Rows[exclusion_summary$Reason == "Missing OutcomeLevel"]
+sparse_education_n <- exclusion_summary$Rows[exclusion_summary$Reason == "Observed Education level 3"]
 rows_dropped <- sample_summary$RowsDropped[sample_summary$Analysis == "Complete case"]
 retained_pct <- complete_n / original_n
 imputation_methods_reported <- setdiff(sample_summary$Analysis, c("Original data", "Complete case"))
+best_holdout_method <- prediction_validation$Method[which.max(prediction_validation$Accuracy)]
 
 substantive_terms <- model_comparison[
   !grepl("\\|", model_comparison$Term) &
@@ -247,9 +253,9 @@ significant_imputed_labels <- term_label(significant_imputed$Term)
 
 **Background:** Imputation algorithms may differ both in their ability to reconstruct missing values and in their ability to preserve the conclusions of a downstream statistical analysis. This study compared three algorithms under controlled missingness and then applied all three to naturally incomplete mental-health survey data.
 
-**Methods:** MICE, MissForest, and MICEForest were compared using complete synthetic datasets under MCAR, MAR, and MNAR mechanisms. Missingness rates included the observed real-data cell-missingness rate of `r fmt_pct(real_rate)`. Algorithms were evaluated for missing-cell recovery and recovery of coefficients from the complete-data ordinal logistic regression. Every algorithm was then applied only to naturally missing real-data cells.
+**Methods:** MICE, MissForest, and MICEForest were compared using complete synthetic datasets under MCAR, MAR, and MNAR mechanisms. Missingness rates included the observed analytic-cohort cell-missingness rate of `r fmt_pct(real_rate)`. Algorithms were evaluated for missing-cell recovery and recovery of coefficients from the complete-data ordinal logistic regression. Real-data inference was restricted to respondents with observed `OutcomeLevel`; the single observed Education level 3 record was excluded because it could not support a stable regression coefficient.
 
-**Results:** Complete-case deletion retained `r complete_n` of `r original_n` respondents (`r fmt_pct(retained_pct)`) and removed `r rows_dropped`. The combined simulation criterion selected **`r selected_method`**. All algorithms retained all `r imputed_n` respondents. The largest relative change from the complete-case odds ratio, excluding the unstable sparse Education level 3 estimate, occurred for `r largest_change$Analysis`, `r largest_change_label` (`r fmt_num(largest_change$OddsRatioPercentChange, 1)`%).
+**Results:** The analytic cohort contained `r original_n` of `r source_n` respondents after excluding `r missing_outcome_n` missing outcomes and `r sparse_education_n` sparse Education level 3 record. Complete-case deletion retained `r complete_n` respondents (`r fmt_pct(retained_pct)`). The combined simulation criterion selected **`r selected_method`**. All algorithms retained all `r imputed_n` analytic-cohort respondents.
 
 **Conclusion:** Algorithm performance depended on both the missingness condition and the evaluation target. Comparing all algorithms on the real data revealed whether the substantive answer was robust to the imputation choice.
 
@@ -265,7 +271,7 @@ The primary outcome was ordered `OutcomeLevel`. Predictors were `Age`, `Gender`,
 
 ## Study Design
 
-The analysis had two linked stages. First, a complete synthetic mixed-type dataset was repeatedly generated using a prespecified design matching the real dataset's variable names, types, and category levels. Because every synthetic value was known before missingness was introduced, both imputation accuracy and recovery of the complete-data regression estimates could be measured. Second, all candidate algorithms were applied only to naturally missing cells in the real dataset. Observed real-data values were never replaced.
+The analysis had two linked stages. First, a complete synthetic mixed-type dataset was repeatedly generated using a prespecified design matching the real dataset's variable names, types, and category levels. Because every synthetic value was known before missingness was introduced, both imputation accuracy and recovery of the complete-data regression estimates could be measured. Second, real-data inference used only respondents with observed `OutcomeLevel`, so the outcome itself was never imputed. The single observed Education level 3 record was excluded before modeling because one observation cannot support a stable category-specific regression coefficient. Candidate algorithms filled only naturally missing predictor values; observed values were never replaced.
 
 The synthetic benchmark establishes comparative performance because the truth is known. The real-data application establishes sensitivity of the substantive conclusion because the truth for naturally missing values is unknown. Artificially deleting additional real-data values was not used as the primary benchmark because the real dataset is already incomplete and therefore cannot supply a fully observed reference analysis.
 
@@ -395,7 +401,9 @@ Equal weighting prevents the larger number of metrics in either domain from domi
 
 ## Real-Data Analysis
 
-Four ordinal proportional-odds logistic regression analyses were fitted: complete-case deletion, MICE, MissForest, and MICEForest. Each algorithm filled only naturally missing real-data cells. Odds ratios (ORs), 95% confidence intervals, and approximate Wald p-values were compared against the complete-case analysis. Changes in effect direction, magnitude, and statistical significance were recorded. Because the naturally missing values have no known truth, the real-data comparison measures sensitivity of the research answer rather than algorithm accuracy.
+Four ordinal proportional-odds logistic regression analyses were fitted: complete-case deletion, MICE, MissForest, and MICEForest. Each algorithm filled only naturally missing predictor cells within the eligible analytic cohort. Odds ratios (ORs), 95% confidence intervals, and approximate Wald p-values were compared against the complete-case analysis. Changes in effect direction, magnitude, and statistical significance were recorded.
+
+For an independent prediction check, a stratified 20% holdout was sampled from eligible rows having complete outcomes and predictors. These rows were removed before prediction-training imputation and model fitting, then their known `OutcomeLevel` values were predicted. Prediction accuracy, mean absolute class error, and the proportion predicted within one ordinal level were calculated. After validation, the inferential odds-ratio models were refitted on the full eligible cohort. Because the holdout is small, it is interpreted as exploratory validation and does not replace the simulation-based selection criterion.
 
 ## Analysis Configuration
 
@@ -424,7 +432,15 @@ journal_table(
 
 ## Missingness and Sample Retention
 
-The original dataset contained `r original_n` respondents and `r sample_summary$MissingCells[sample_summary$Analysis == "Original data"]` missing cells. Complete-case deletion removed `r rows_dropped` respondents and retained only `r fmt_pct(retained_pct)` of the original sample. Each imputation algorithm retained all respondents by filling only naturally missing cells.
+The source dataset contained `r source_n` respondents. The primary analytic cohort excluded `r missing_outcome_n` respondents with missing `OutcomeLevel` and the `r sparse_education_n` respondent with observed Education level 3, leaving `r original_n` respondents and `r sample_summary$MissingCells[sample_summary$Analysis == "Original data"]` missing predictor cells. Complete-case deletion removed another `r rows_dropped` respondents and retained only `r fmt_pct(retained_pct)` of the analytic cohort. Each imputation algorithm retained the full eligible cohort.
+
+```{r exclusion-table}
+journal_table(
+  exclusion_summary,
+  "Construction of the real-data analytic cohort.",
+  align = c("l", "r")
+)
+```
 
 ```{r sample-table}
 sample_display <- sample_summary
@@ -438,7 +454,7 @@ journal_table(
 )
 ```
 
-```{r missingness-figure, fig.cap="Missingness pattern in the original real dataset."}
+```{r missingness-figure, fig.cap="Missingness pattern in the eligible real-data analytic cohort."}
 knitr::include_graphics("outputs/figures/missingness_summary.png")
 ```
 
@@ -468,6 +484,25 @@ journal_table(
   selection_display,
   "Imputation-method selection at the real-data missingness rate. Lower ranks indicate better performance.",
   align = c("l", rep("r", 7))
+)
+```
+
+## Holdout Prediction Validation
+
+The holdout evaluates prediction of known outcomes after the test rows were reserved before imputation and model fitting. **`r best_holdout_method`** had the highest raw holdout accuracy, whereas **`r selected_method`** remained the simulation-selected balanced method. Its small size means differences between algorithms should be interpreted cautiously and should not override the more comprehensive simulation benchmark.
+
+```{r prediction-validation-table}
+prediction_display <- prediction_validation
+prediction_display$Accuracy <- fmt_pct(prediction_display$Accuracy)
+prediction_display$MeanAbsoluteClassError <- fmt_num(prediction_display$MeanAbsoluteClassError, 2)
+prediction_display$WithinOneLevel <- fmt_pct(prediction_display$WithinOneLevel)
+names(prediction_display) <- c(
+  "Method", "Test rows", "Accuracy", "Mean absolute class error", "Within one level"
+)
+journal_table(
+  prediction_display,
+  "Prediction performance on the reserved complete-case holdout.",
+  align = c("l", "r", "r", "r", "r")
 )
 ```
 
@@ -533,7 +568,7 @@ journal_table(
 )
 ```
 
-```{r research-figure, fig.cap="Comparison of adjusted odds ratios from complete-case and algorithm-specific imputed analyses. The unstable sparse Education level 3 estimate is omitted from the figure but retained in Table 6.", out.width="82%"}
+```{r research-figure, fig.cap="Comparison of adjusted odds ratios from complete-case and algorithm-specific imputed analyses.", out.width="82%"}
 knitr::include_graphics("outputs/figures/research_odds_ratio_comparison.png")
 ```
 
@@ -577,7 +612,7 @@ The selected method performed best on a composite rank that recognized both miss
 
 # Limitations
 
-The simulation cannot reproduce every dependency or missingness process present in the real survey. The current comparison treats each algorithm as a single-completion procedure for fairness across MICE, MissForest, and MICEForest; therefore, confidence intervals do not incorporate between-imputation uncertainty in the way pooled multiple-imputation inference would. Sparse categories, particularly rare education levels, can also produce unstable regression estimates. Variable labels and reference categories should be confirmed against the study codebook before publication.
+The simulation cannot reproduce every dependency or missingness process present in the real survey. The current comparison treats each algorithm as a single-completion procedure for fairness across MICE, MissForest, and MICEForest; therefore, confidence intervals do not incorporate between-imputation uncertainty in the way pooled multiple-imputation inference would. Excluding missing outcomes makes the estimand explicit but may introduce selection bias if outcome missingness is informative. The prediction holdout is small and provides only an exploratory check. Variable labels and reference categories should be confirmed against the study codebook before publication.
 
 # Conclusions
 

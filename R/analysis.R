@@ -10,6 +10,24 @@ research_analysis_variables <- function() {
   )
 }
 
+prepare_real_analysis_cohort <- function(data) {
+  missing_outcome <- is.na(data$OutcomeLevel)
+  sparse_education <- !is.na(data$Education) & as.character(data$Education) == "3"
+  keep <- !missing_outcome & !sparse_education
+
+  cohort <- droplevels(data[keep, , drop = FALSE])
+  attr(cohort, "exclusion_summary") <- data.frame(
+    Reason = c(
+      "Original data",
+      "Missing OutcomeLevel",
+      "Observed Education level 3",
+      "Eligible analytic cohort"
+    ),
+    Rows = c(nrow(data), sum(missing_outcome), sum(sparse_education & !missing_outcome), sum(keep))
+  )
+  cohort
+}
+
 prepare_research_data <- function(data) {
   variables <- research_analysis_variables()
   missing_variables <- setdiff(variables, names(data))
@@ -195,5 +213,70 @@ run_research_analysis <- function(real_data, imputed_datasets) {
     outcome_distribution = distributions,
     model_results = dplyr::bind_rows(complete_results, imputed_results),
     model_comparison = compare_model_results(complete_results, imputed_results)
+  )
+}
+
+create_prediction_holdout <- function(real_data, test_fraction, seed) {
+  complete <- stats::complete.cases(real_data[research_analysis_variables()])
+  candidates <- which(complete)
+
+  if (length(candidates) < 10) {
+    stop("Too few fully observed eligible rows to create a prediction holdout.")
+  }
+
+  set.seed(seed)
+  outcomes <- as.character(real_data$OutcomeLevel[candidates])
+  test_indices <- unlist(lapply(split(candidates, outcomes), function(indices) {
+    n_test <- max(1L, floor(length(indices) * test_fraction))
+    sample(indices, min(n_test, length(indices) - 1L))
+  }), use.names = FALSE)
+
+  list(
+    train = droplevels(real_data[-test_indices, , drop = FALSE]),
+    test = droplevels(real_data[test_indices, , drop = FALSE]),
+    source_rows = as.integer(rownames(real_data)[test_indices])
+  )
+}
+
+prediction_metrics <- function(truth, predicted, method) {
+  truth_numeric <- as.integer(ordered(as.character(truth), levels = c("1", "2", "3")))
+  predicted_numeric <- as.integer(ordered(as.character(predicted), levels = c("1", "2", "3")))
+  errors <- abs(predicted_numeric - truth_numeric)
+
+  data.frame(
+    Method = method,
+    TestRows = length(truth_numeric),
+    Accuracy = mean(predicted_numeric == truth_numeric),
+    MeanAbsoluteClassError = mean(errors),
+    WithinOneLevel = mean(errors <= 1)
+  )
+}
+
+run_prediction_validation <- function(real_data, config) {
+  split <- create_prediction_holdout(
+    real_data,
+    test_fraction = config$prediction_test_fraction,
+    seed = config$seed
+  )
+  train_imputed <- impute_real_data_all(split$train, config)
+
+  predictions <- dplyr::bind_rows(lapply(names(train_imputed), function(method) {
+    model <- fit_outcome_level_model(prepare_research_data(train_imputed[[method]]))
+    predicted <- predict(model, newdata = prepare_research_data(split$test), type = "class")
+    data.frame(
+      Method = method,
+      SourceDataRow = split$source_rows,
+      ObservedOutcomeLevel = as.character(split$test$OutcomeLevel),
+      PredictedOutcomeLevel = as.character(predicted)
+    )
+  }))
+
+  metrics <- dplyr::bind_rows(lapply(split(predictions, predictions$Method), function(rows) {
+    prediction_metrics(rows$ObservedOutcomeLevel, rows$PredictedOutcomeLevel, rows$Method[[1]])
+  }))
+
+  list(
+    metrics = dplyr::arrange(metrics, dplyr::desc(.data$Accuracy), .data$MeanAbsoluteClassError),
+    predictions = predictions
   )
 }

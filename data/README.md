@@ -1,8 +1,7 @@
 # Data
 
-Place the real study workbook at `data/Agona.xlsx`, or set `DATA_FILE` to its
-location before running the pipeline.
+The de-identified study workbook is provided at `data/Agona.xlsx` for
+reproducibility. Set `DATA_FILE` to another workbook location when needed.
 
-The study workbooks are intentionally excluded from Git because they may
-contain sensitive or restricted research data. Do not commit identifiable,
-confidential, or otherwise restricted data to the public repository.
+Do not add identifiable, confidential, or otherwise restricted data to the
+public repository.

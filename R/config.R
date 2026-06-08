@@ -30,6 +30,7 @@ project_config <- function() {
     rates = c(0.05, 0.10, 0.20),
     mechanisms = c("MCAR", "MAR", "MNAR"),
     seed = 123,
+    prediction_test_fraction = 0.20,
     mice_m = 5,
     mice_maxit = 5,
     miceforest_trees = 100
@@ -49,6 +50,14 @@ validate_config <- function(config) {
 
   if (is.na(config$simulation_workers) || config$simulation_workers < 1) {
     stop("WORKERS must be a positive integer.")
+  }
+
+  if (
+    !is.finite(config$prediction_test_fraction) ||
+      config$prediction_test_fraction <= 0 ||
+      config$prediction_test_fraction >= 1
+  ) {
+    stop("prediction_test_fraction must be between zero and one.")
   }
 
   if (!file.exists(config$data_file)) {

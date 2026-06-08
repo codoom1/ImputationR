@@ -30,14 +30,19 @@ main <- function() {
   output_subdir(config$output_dir, "data")
 
   real_data <- load_real_data(config$data_file)
-  config <- add_real_missing_rate_to_config(config, real_data)
-  save_missingness_summary(real_data, config$output_dir)
+  analysis_cohort <- prepare_real_analysis_cohort(real_data)
+  exclusion_summary <- attr(analysis_cohort, "exclusion_summary")
+  config <- add_real_missing_rate_to_config(config, analysis_cohort)
+  save_missingness_summary(analysis_cohort, config$output_dir)
 
   results <- run_simulation(config)
   final_results <- summarise_results(results)
   selection <- select_best_method(final_results, config$selection_target_rate)
-  real_imputed_datasets <- impute_real_data_all(real_data, config)
-  research_analysis <- run_research_analysis(real_data, real_imputed_datasets)
+  real_imputed_datasets <- impute_real_data_all(analysis_cohort, config)
+  research_analysis <- run_research_analysis(analysis_cohort, real_imputed_datasets)
+  research_analysis$analytic_cohort <- analysis_cohort
+  research_analysis$exclusion_summary <- exclusion_summary
+  research_analysis$prediction_validation <- run_prediction_validation(analysis_cohort, config)
 
   print(final_results)
   message("Selected method for real data: ", selection$method)

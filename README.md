@@ -28,10 +28,14 @@ missingness into real records.
    and reference coverage.
 6. Select the best balanced algorithm at the real-data missingness rate using
    equal weight for cell recovery and model recovery.
-7. Apply every algorithm only to naturally missing real-data cells.
-8. Compare complete-case, MICE, MissForest, and MICEForest ordinal logistic
+7. Restrict real-data inference to observed `OutcomeLevel` and exclude the
+   single observed Education level 3 record.
+8. Apply every algorithm only to naturally missing predictor cells.
+9. Reserve a stratified holdout of fully observed eligible rows for outcome
+   prediction validation.
+10. Compare complete-case, MICE, MissForest, and MICEForest ordinal logistic
    regression analyses of `OutcomeLevel`.
-9. Produce publication-ready tables, figures, and HTML/PDF manuscripts.
+11. Produce publication-ready tables, figures, and HTML/PDF manuscripts.
 
 ## Repository Structure
 
@@ -47,14 +51,12 @@ missingness into real records.
 └── renv.lock               # Reproducible R dependencies
 ```
 
-Generated results are written under `outputs/` and excluded from version
-control.
+Generated results are written under `outputs/` and included in this repository.
 
 ## Data Privacy
 
-Real study workbooks are intentionally excluded from Git. Place the input file
-at `data/Agona.xlsx`, or set `DATA_FILE` to a secure location. Do not commit
-identifiable, confidential, or restricted data to a public repository.
+The de-identified `data/Agona.xlsx` workbook is included for reproducibility.
+Do not add identifiable, confidential, or restricted data to the repository.
 
 The supplied data use numeric codes for categorical variables. Confirm their
 clinical labels and reference categories against the study codebook before
@@ -130,8 +132,8 @@ outputs/
 ```
 
 The real-data analysis compares sample retention, outcome distributions,
-ordinal-regression estimates, effect directions, and statistical significance
-between complete-case deletion and every imputation algorithm.
+ordinal-regression estimates, effect directions, statistical significance, and
+holdout outcome-prediction performance.
 
 ## Method Selection
 
@@ -177,8 +179,11 @@ substantive conclusion is sensitive to the imputation algorithm.
 - The simulation is independent of real records.
 - Observed real-data values are never overwritten.
 - Every algorithm is evaluated under the same simulated missingness positions.
-- Every algorithm is applied to the same naturally incomplete real dataset.
-- Generated outputs and real study data are ignored by Git.
+- Every algorithm is applied to the same eligible real-data analytic cohort.
+- `OutcomeLevel` is not imputed for real-data inference.
+- The observed Education level 3 record is excluded from real-data modeling.
+- A stratified holdout of fully observed eligible rows is reserved before
+  imputation and model fitting for exploratory prediction validation.
 - The comparison uses one completed dataset per algorithm for a common
   algorithm-level comparison; it does not provide pooled multiple-imputation
   uncertainty.

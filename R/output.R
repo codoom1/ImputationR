@@ -26,10 +26,21 @@ write_results <- function(
 
 write_research_analysis <- function(analysis, output_dir) {
   table_dir <- output_subdir(output_dir, "tables")
+  data_dir <- output_subdir(output_dir, "data")
+  readr::write_csv(analysis$analytic_cohort, file.path(data_dir, "real_analysis_cohort.csv"))
   readr::write_csv(analysis$sample_summary, file.path(table_dir, "research_sample_summary.csv"))
   readr::write_csv(analysis$outcome_distribution, file.path(table_dir, "research_outcome_distribution.csv"))
   readr::write_csv(analysis$model_results, file.path(table_dir, "research_model_results.csv"))
   readr::write_csv(analysis$model_comparison, file.path(table_dir, "research_model_comparison.csv"))
+  readr::write_csv(analysis$exclusion_summary, file.path(table_dir, "research_exclusion_summary.csv"))
+  readr::write_csv(
+    analysis$prediction_validation$metrics,
+    file.path(table_dir, "prediction_validation_metrics.csv")
+  )
+  readr::write_csv(
+    analysis$prediction_validation$predictions,
+    file.path(table_dir, "prediction_validation_predictions.csv")
+  )
   save_research_comparison_plot(analysis$model_results, output_dir)
   invisible(TRUE)
 }
@@ -48,6 +59,7 @@ write_config_summary <- function(config, selected_method, output_dir) {
       "Selection target rate",
       "Selected balanced imputation method",
       "Real-data algorithms applied",
+      "Prediction holdout fraction",
       "MICE imputations",
       "MICE maximum iterations",
       "MICEForest trees",
@@ -65,6 +77,7 @@ write_config_summary <- function(config, selected_method, output_dir) {
       ifelse(is.null(config$selection_target_rate), NA, round(config$selection_target_rate * 100, 2)),
       selected_method,
       paste(names(imputation_methods()), collapse = ", "),
+      config$prediction_test_fraction,
       config$mice_m,
       config$mice_maxit,
       config$miceforest_trees,
